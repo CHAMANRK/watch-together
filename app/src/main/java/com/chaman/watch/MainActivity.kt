@@ -3,7 +3,9 @@ package com.chaman.watch
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.media.*
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.net.Uri
 import android.os.Bundle
 import android.view.Surface
