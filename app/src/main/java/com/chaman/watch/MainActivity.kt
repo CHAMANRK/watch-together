@@ -39,7 +39,7 @@ class MainActivity : Activity() {
     private var room: DatabaseReference? = null
     private var isHost = false
     private var full = false
-    private val top = mutableListOf<android.view.View>()
+    private val bars = mutableListOf<android.view.View>()
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
     private var channel: DataChannel? = null
@@ -125,7 +125,7 @@ class MainActivity : Activity() {
 
     private fun roomPage(c: String) {
         status = label(if (isHost) "Video chuno" else "Host ka wait...", 14f)
-        val head = label("Room code: $c", 22f).also { top.add(it) }
+        val head = label("Room code: $c", 22f).also { bars.add(it) }
         val frame = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(view, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
@@ -134,17 +134,17 @@ class MainActivity : Activity() {
         setContentView(page().apply {
             put(head)
             addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
-            put(status.also { top.add(it) })
+            put(status.also { bars.add(it) })
             if (isHost) put(button("Video file chuno") {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
-            }.also { top.add(it) }, dp(56))
-            put(label("Video pe tap = fullscreen", 12f).also { top.add(it) })
+            }.also { bars.add(it) }, dp(56))
+            put(label("Video pe tap = fullscreen", 12f).also { bars.add(it) })
         })
     }
 
     private fun fullscreen(on: Boolean) {
         full = on
-        top.forEach { it.visibility = if (on) android.view.View.GONE else android.view.View.VISIBLE }
+        bars.forEach { it.visibility = if (on) android.view.View.GONE else android.view.View.VISIBLE }
         val p = if (on) 0 else dp(20)
         (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)).setPadding(p, p, p, p)
         requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

@@ -14,7 +14,7 @@ Hinglish, concept pehle confirm, step device test pass hone par hi aage, koi key
 ## Status
 - Step 1: v0.1.1 device pe pass (same WiFi + mobile data)
 - v0.2: build pass; feedback: URL baar baar, video frame ratio galat
-- v0.3: 2 page UI, Firebase SDK (anonymous auth + RTDB), 6 digit room code, locked rules (database.rules.json, console me publish), video frame + fullscreen. Build + device test PENDING
+- v0.3: 2 page UI, Firebase SDK (anonymous auth + RTDB), 6 digit room code, locked rules (database.rules.json, console me publish), video frame + fullscreen. Build fix: BoM 33.7.0 (35.x ko Kotlin 2.4 chahiye), list ka naam top -> bars (View.top se takraya). Build + device test PENDING
 - Abhi 1 host + 1 viewer (max 4 baaki). Viewer dobara aaye to naya room banana padta he.
 - Audio PCM data channel (test approach), TURN nahi.
 
