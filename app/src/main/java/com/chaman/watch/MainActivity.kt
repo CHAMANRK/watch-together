@@ -50,7 +50,7 @@ class MainActivity : Activity() {
     private lateinit var inner: LinearLayout
     private var ctrl: DataChannel? = null
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
-    private var overlay: LinearLayout? = null
+    private var controlPanel: LinearLayout? = null
     private var playBtn: ImageButton? = null
     private var seek: SeekBar? = null
     private var time: TextView? = null
@@ -58,7 +58,7 @@ class MainActivity : Activity() {
     private var playing = false
     private var dragging = false
     private var duration = 0L
-    private val hide = Runnable { overlay?.visibility = android.view.View.GONE }
+    private val hide = Runnable { controlPanel?.visibility = android.view.View.GONE }
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
     private var channel: DataChannel? = null
@@ -236,13 +236,13 @@ class MainActivity : Activity() {
 
     private fun showControls() {
         if (!hasVideo) return
-        overlay?.visibility = android.view.View.VISIBLE
+        controlPanel?.visibility = android.view.View.VISIBLE
         ui.removeCallbacks(hide)
         if (playing && !dragging) ui.postDelayed(hide, 3500)
     }
 
     private fun tapVideo() {
-        if (overlay?.visibility == android.view.View.VISIBLE) { ui.removeCallbacks(hide); hide.run() } else showControls()
+        if (controlPanel?.visibility == android.view.View.VISIBLE) { ui.removeCallbacks(hide); hide.run() } else showControls()
     }
 
     private fun clock(ms: Long): String {
@@ -328,11 +328,11 @@ class MainActivity : Activity() {
                 Toast.makeText(context, "Code copy ho gaya", Toast.LENGTH_SHORT).show()
             }, LinearLayout.LayoutParams(dp(88), dp(44)))
         }.also { bars.add(it) }
-        overlay = controls()
+        controlPanel = controls()
         val frame = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(view, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-            addView(overlay!!, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+            addView(controlPanel!!, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
             setOnClickListener { tapVideo() }
         }
         view.setOnClickListener { tapVideo() }

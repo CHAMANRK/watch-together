@@ -18,7 +18,7 @@ Hinglish, concept pehle confirm, step device test pass hone par hi aage, koi key
 - Abhi 1 host + 1 viewer (max 4 baaki). Viewer dobara aaye to naya room banana padta he.
 - Audio PCM data channel (test approach), TURN nahi.
 
-- v0.4: naya UI (charcoal + amber #E8A23A, left aligned, join = bottom sheet, purple nahi). Video controls: host = play/pause, seek, +-10s, file badalna; dost = sirf play/pause + fullscreen. "ctrl" data channel (reliable): S:pos:dur:playing, PLAY, PAUSE, F (audio flush). Build + device test PENDING
+- v0.4: naya UI (charcoal + amber #E8A23A, left aligned, join = bottom sheet, purple nahi). Video controls: host = play/pause, seek, +-10s, file badalna; dost = sirf play/pause + fullscreen. "ctrl" data channel (reliable): S:pos:dur:playing, PLAY, PAUSE, F (audio flush). Build fix: field "overlay" View.overlay se takraya, naam controlPanel. Build + device test PENDING
 
 ## Setup
 - App id com.chaman.watch, repo CHAMANRK/watch-together (update check ke liye public)
