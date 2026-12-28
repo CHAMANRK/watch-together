@@ -6,6 +6,14 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.InputFilter
+import android.text.InputType
+import android.view.Gravity
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.*
 import android.net.Uri
 import android.os.Bundle
 import android.view.Surface
@@ -15,7 +23,6 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.*
 import org.json.JSONObject
-import org.json.JSONTokener
 import org.webrtc.*
 import java.net.HttpURLConnection
 import java.net.URL
@@ -23,12 +30,16 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
+private const val DB_URL = "https://chamanwatch9085-default-rtdb.asia-southeast1.firebasedatabase.app"
+
 class MainActivity : Activity() {
     private val egl by lazy { EglBase.create() }
     private lateinit var view: SurfaceViewRenderer
     private lateinit var status: TextView
-    private lateinit var dbUrl: EditText
-    private lateinit var code: EditText
+    private var room: DatabaseReference? = null
+    private var isHost = false
+    private var full = false
+    private val top = mutableListOf<android.view.View>()
     private var factory: PeerConnectionFactory? = null
     private var pc: PeerConnection? = null
     private var channel: DataChannel? = null
@@ -36,46 +47,125 @@ class MainActivity : Activity() {
     private var track: AudioTrack? = null
     @Volatile private var gathered = false
     @Volatile private var alive = true
-    private var room = ""
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val prefs = getSharedPreferences("p", Context.MODE_PRIVATE)
-        dbUrl = EditText(this).apply { hint = "Firebase database URL"; setText(prefs.getString("db", "")); setSingleLine() }
-        code = EditText(this).apply { hint = "Room code (e.g. 4821)"; setSingleLine() }
-        status = TextView(this).apply { text = "URL + code daalo" }
         view = SurfaceViewRenderer(this)
         view.init(egl.eglBaseContext, null)
         view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
-        val host = Button(this).apply { text = "Host: file chuno" }
-        val join = Button(this).apply { text = "Join" }
-        fun ready(): Boolean {
-            val u = dbUrl.text.toString().trim().trimEnd('/')
-            val c = code.text.toString().trim()
-            if (!u.startsWith("https://") || !c.matches(Regex("[A-Za-z0-9]{4,12}"))) { say("URL ya code galat"); return false }
-            prefs.edit().putString("db", u).apply()
-            room = "$u/rooms/$c"
-            return true
-        }
-        fun lock() { host.isEnabled = false; join.isEnabled = false }
-        host.setOnClickListener {
-            if (ready()) startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
-        }
-        join.setOnClickListener { if (ready()) { lock(); startViewer() } }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            fitsSystemWindows = true
-            listOf(dbUrl, code, host, join, status).forEach { addView(it) }
-            addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
-        })
+        homePage()
         checkUpdate()
+    }
+
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun box(color: String) = GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius = dp(14).toFloat() }
+    private fun label(s: String, size: Float) = TextView(this).apply { text = s; textSize = size; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+    private fun button(s: String, tap: (Button) -> Unit) = Button(this).apply {
+        text = s; isAllCaps = false; textSize = 16f; setTextColor(Color.WHITE); background = box("#6C3FC5")
+        setOnClickListener { tap(this) }
+    }
+    private fun page() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL; fitsSystemWindows = true
+        setBackgroundColor(Color.parseColor("#14101F")); setPadding(dp(20), dp(20), dp(20), dp(20))
+    }
+    private fun LinearLayout.put(v: android.view.View, h: Int = -2) = addView(v, LinearLayout.LayoutParams(-1, h).apply { topMargin = dp(10) })
+
+    private fun homePage() {
+        status = label("", 14f)
+        val code = EditText(this).apply {
+            hint = "6 digit room code"; inputType = InputType.TYPE_CLASS_NUMBER; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); background = box("#241D36")
+            filters = arrayOf(InputFilter.LengthFilter(6))
+        }
+        setContentView(page().apply {
+            gravity = Gravity.CENTER_VERTICAL
+            put(label("Chaman Watch", 30f))
+            put(button("Create Room") { b -> b.isEnabled = false; signIn { uid -> create(uid, b) } }, dp(56))
+            put(label("ya", 14f))
+            put(code, dp(56))
+            put(button("Join Room") { b ->
+                val c = code.text.toString()
+                if (c.length != 6) say("6 digit code daalo") else { b.isEnabled = false; signIn { uid -> join(uid, c, b) } }
+            }, dp(56))
+            put(status)
+        })
+    }
+
+    private fun signIn(done: (String) -> Unit) {
+        say("Connect ho raha he...")
+        val auth = FirebaseAuth.getInstance()
+        auth.currentUser?.let { done(it.uid); return }
+        auth.signInAnonymously()
+            .addOnSuccessListener { done(it.user!!.uid) }
+            .addOnFailureListener { say("Login fail: ${it.message}"); }
+    }
+
+    private fun rooms() = FirebaseDatabase.getInstance(DB_URL).getReference("rooms")
+
+    private fun create(uid: String, b: Button) {
+        val c = (100000..999999).random().toString()
+        val r = rooms().child(c)
+        // rules: dusre ke room par write fail hoga
+        r.setValue(mapOf("host" to uid))
+            .addOnSuccessListener { room = r; isHost = true; r.onDisconnect().removeValue(); roomPage(c) }
+            .addOnFailureListener { b.isEnabled = true; say("Room nahi bana: ${it.message}") }
+    }
+
+    private fun join(uid: String, c: String, b: Button) {
+        val r = rooms().child(c)
+        fun fail(t: String) { b.isEnabled = true; say(t) }
+        r.child("host").get().addOnSuccessListener { h ->
+            if (!h.exists()) fail("Ye room nahi mila")
+            else r.child("guest").setValue(uid)
+                .addOnSuccessListener { room = r; roomPage(c); startViewer() }
+                .addOnFailureListener { fail("Room full he") }
+        }.addOnFailureListener { fail("Error: ${it.message}") }
+    }
+
+    private fun roomPage(c: String) {
+        status = label(if (isHost) "Video chuno" else "Host ka wait...", 14f)
+        val head = label("Room code: $c", 22f).also { top.add(it) }
+        val frame = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(view, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        }
+        view.setOnClickListener { fullscreen(!full) }
+        setContentView(page().apply {
+            put(head)
+            addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
+            put(status.also { top.add(it) })
+            if (isHost) put(button("Video file chuno") {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
+            }.also { top.add(it) }, dp(56))
+            put(label("Video pe tap = fullscreen", 12f).also { top.add(it) })
+        })
+    }
+
+    private fun fullscreen(on: Boolean) {
+        full = on
+        top.forEach { it.visibility = if (on) android.view.View.GONE else android.view.View.VISIBLE }
+        val p = if (on) 0 else dp(20)
+        (findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)).setPadding(p, p, p, p)
+        requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (full) fullscreen(false)
+        else if (room != null) { leave(); recreate() }
+        else super.onBackPressed()
+    }
+
+    private fun leave() {
+        if (isHost) room?.removeValue()
+        room = null
     }
 
     // GitHub latest release: tag "app-X.Y"
     private fun checkUpdate() = thread {
         try {
-            val j = JSONObject(http("GET", "https://api.github.com/repos/CHAMANRK/watch-together/releases/latest"))
+            val j = JSONObject(http("https://api.github.com/repos/CHAMANRK/watch-together/releases/latest"))
             val new = j.getString("tag_name").removePrefix("app-")
             val old = packageManager.getPackageInfo(packageName, 0).versionName ?: return@thread
             if (!newer(new, old)) return@thread
@@ -102,7 +192,9 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         val uri = data?.data ?: return
-        if (req == 1 && res == RESULT_OK) startHost(uri)
+        if (req != 1 || res != RESULT_OK) return
+        if (pc == null) startHost(uri)
+        else player?.run { setMediaItem(MediaItem.fromUri(uri)); prepare(); play() }
     }
 
     private fun say(s: String) = runOnUiThread { status.text = s }
@@ -161,7 +253,7 @@ class MainActivity : Activity() {
                 override fun onVideoSizeChanged(s: VideoSize) {
                     if (s.width == 0 || s.height == 0) return
                     val k = minOf(1f, 1280f / maxOf(s.width, s.height))
-                    helper.setTextureSize((s.width * k).toInt() / 2 * 2, (s.height * k).toInt() / 2 * 2)
+                    helper.setTextureSize((s.width * s.pixelWidthHeightRatio * k).toInt() / 2 * 2, (s.height * k).toInt() / 2 * 2)
                 }
                 override fun onPlayerError(e: PlaybackException) { say("File nahi chali: ${e.errorCodeName}") }
             })
@@ -174,29 +266,38 @@ class MainActivity : Activity() {
 
     private fun hostSignal(peer: PeerConnection) = safe {
         waitIce()
-        http("DELETE", "$room.json")
-        http("PUT", "$room/offer.json", JSONObject.quote(peer.localDescription.description))
-        say("Room ready. Dusre phone se Join karo")
-        val answer = poll("$room/answer.json") ?: return@safe
-        peer.setRemoteDescription(sdp {}, SessionDescription(SessionDescription.Type.ANSWER, answer))
-        Thread.sleep(3000)
-        runOnUiThread { player?.play() }
+        val r = room ?: return@safe
+        r.child("offer").setValue(peer.localDescription.description)
+        say("Ready. Code bhejo, dost Join kare")
+        watch(r.child("answer")) { answer ->
+            peer.setRemoteDescription(sdp { view.postDelayed({ player?.play() }, 3000) }, SessionDescription(SessionDescription.Type.ANSWER, answer))
+        }
     }
 
     private fun startViewer() {
         val peer = newPeer().also { pc = it }
-        say("Host ka wait...")
-        thread {
-            safe {
-                val offer = poll("$room/offer.json") ?: return@safe
-                peer.setRemoteDescription(sdp {
-                    peer.createAnswer(sdp { a ->
-                        peer.setLocalDescription(sdp {}, a!!)
-                        thread { safe { waitIce(); http("PUT", "$room/answer.json", JSONObject.quote(peer.localDescription.description)) } }
-                    }, MediaConstraints())
-                }, SessionDescription(SessionDescription.Type.OFFER, offer))
-            }
+        val r = room ?: return
+        watch(r.child("offer")) { offer ->
+            peer.setRemoteDescription(sdp {
+                peer.createAnswer(sdp { a ->
+                    peer.setLocalDescription(sdp {
+                        thread { safe { waitIce(); r.child("answer").setValue(peer.localDescription.description) } }
+                    }, a!!)
+                }, MediaConstraints())
+            }, SessionDescription(SessionDescription.Type.OFFER, offer))
         }
+    }
+
+    // value aane tak suno, ek baar
+    private fun watch(ref: DatabaseReference, done: (String) -> Unit) {
+        ref.addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(s: DataSnapshot) {
+                val v = s.getValue(String::class.java) ?: return
+                ref.removeEventListener(this)
+                done(v)
+            }
+            override fun onCancelled(e: DatabaseError) { say("Error: ${e.message}") }
+        })
     }
 
     private fun sendAudio(buffer: ByteBuffer, rate: Int, channels: Int) {
@@ -250,33 +351,21 @@ class MainActivity : Activity() {
         try { block() } catch (e: Exception) { say("Error: ${e.message}") }
     }
 
-    private fun http(method: String, url: String, body: String? = null): String {
+    private fun http(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
-        c.requestMethod = method
         c.connectTimeout = 10000
         c.readTimeout = 10000
-        try {
-            if (body != null) { c.doOutput = true; c.outputStream.use { it.write(body.toByteArray()) } }
-            if (c.responseCode !in 200..299) throw Exception("Firebase HTTP ${c.responseCode} (rules/URL check karo)")
-            return c.inputStream.bufferedReader().use { it.readText() }
-        } finally { c.disconnect() }
-    }
-
-    private fun poll(url: String): String? {
-        while (alive) {
-            val v = JSONTokener(http("GET", url)).nextValue()
-            if (v is String) return v
-            Thread.sleep(1500)
-        }
-        return null
+        try { return c.inputStream.bufferedReader().use { it.readText() } } finally { c.disconnect() }
     }
 
     override fun onDestroy() {
         alive = false
+        leave()
         player?.release()
         channel?.unregisterObserver()
         pc?.close()
         track?.release()
+        view.release()
         super.onDestroy()
     }
 }

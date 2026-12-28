@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.chaman.watch"
     compileSdk = 34
-    defaultConfig { applicationId = "com.chaman.watch"; minSdk = 24; targetSdk = 34; versionCode = 3; versionName = "0.2" }
+    defaultConfig { applicationId = "com.chaman.watch"; minSdk = 24; targetSdk = 34; versionCode = 4; versionName = "0.3" }
     signingConfigs { create("release") {
         storeFile = rootProject.file("chaman.jks"); storeType = "PKCS12"; keyAlias = "chaman"
         storePassword = System.getenv("KEYSTORE_PASS"); keyPassword = System.getenv("KEYSTORE_PASS")
@@ -13,6 +13,8 @@ android {
 }
 dependencies {
     implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-database")
     implementation("io.getstream:stream-webrtc-android:1.3.10")
     implementation("androidx.media3:media3-exoplayer:1.4.1")
 }

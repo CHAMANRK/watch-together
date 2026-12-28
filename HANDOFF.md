@@ -12,10 +12,11 @@ Kotlin native (WebView nahi), Media3 ExoPlayer, stream-webrtc-android, Firebase 
 Hinglish, concept pehle confirm, step device test pass hone par hi aage, koi key/token code me nahi, HANDOFF har zip me update. App naam Chaman Watch, UI temporary.
 
 ## Status
-- Step 1 (video + file audio): v0.1.1 device pe pass (same WiFi + mobile data)
-- v0.2: release signing (secrets KEYSTORE_B64, KEYSTORE_PASS, GOOGLE_SERVICES), Firebase plugin + BoM, update check, logo. Build + device test PENDING
-- Audio: PCM mono data channel (test approach). STUN only, TURN nahi.
-- DB rules abhi rooms/ open; Step 2 me sabse pehle lock.
+- Step 1: v0.1.1 device pe pass (same WiFi + mobile data)
+- v0.2: build pass; feedback: URL baar baar, video frame ratio galat
+- v0.3: 2 page UI, Firebase SDK (anonymous auth + RTDB), 6 digit room code, locked rules (database.rules.json, console me publish), video frame + fullscreen. Build + device test PENDING
+- Abhi 1 host + 1 viewer (max 4 baaki). Viewer dobara aaye to naya room banana padta he.
+- Audio PCM data channel (test approach), TURN nahi.
 
 ## Setup
 - App id com.chaman.watch, repo CHAMANRK/watch-together (update check ke liye public)
