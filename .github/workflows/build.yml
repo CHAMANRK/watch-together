@@ -1,5 +1,7 @@
 name: Build APK
 on: [push, workflow_dispatch]
+permissions:
+  contents: write
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -9,6 +11,20 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - run: gradle assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with: { name: watch-test-apk, path: app/build/outputs/apk/debug/*.apk }
+      - name: Secrets se files banao
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > chaman.jks
+          printf '%s' "$GOOGLE_SERVICES" > app/google-services.json
+      - run: gradle assembleRelease --no-daemon
+        env:
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts)
+          cp app/build/outputs/apk/release/app-release.apk chaman-watch-$V.apk
+          gh release view "app-$V" >/dev/null 2>&1 || gh release create "app-$V" chaman-watch-$V.apk --title "Chaman Watch $V" --notes "v$V"

@@ -69,6 +69,35 @@ class MainActivity : Activity() {
             listOf(dbUrl, code, host, join, status).forEach { addView(it) }
             addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
         })
+        checkUpdate()
+    }
+
+    // GitHub latest release: tag "app-X.Y"
+    private fun checkUpdate() = thread {
+        try {
+            val j = JSONObject(http("GET", "https://api.github.com/repos/CHAMANRK/watch-together/releases/latest"))
+            val new = j.getString("tag_name").removePrefix("app-")
+            val old = packageManager.getPackageInfo(packageName, 0).versionName ?: return@thread
+            if (!newer(new, old)) return@thread
+            val apk = j.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
+            runOnUiThread {
+                if (!isFinishing) android.app.AlertDialog.Builder(this)
+                    .setTitle("Update $new aaya he")
+                    .setPositiveButton("Download") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apk))) }
+                    .setNegativeButton("Baad me", null)
+                    .show()
+            }
+        } catch (_: Exception) { } // net nahi / release nahi: chup raho
+    }
+
+    private fun newer(a: String, b: String): Boolean {
+        val x = a.split(".").map { it.toIntOrNull() ?: 0 }
+        val y = b.split(".").map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
+            if (d != 0) return d > 0
+        }
+        return false
     }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
