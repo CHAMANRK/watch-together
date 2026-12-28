@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "com.chaman.watch"
     compileSdk = 34
-    defaultConfig { applicationId = "com.chaman.watch"; minSdk = 24; targetSdk = 34; versionCode = 4; versionName = "0.3" }
+    defaultConfig { applicationId = "com.chaman.watch"; minSdk = 24; targetSdk = 34; versionCode = 5; versionName = "0.4" }
     signingConfigs { create("release") {
         storeFile = rootProject.file("chaman.jks"); storeType = "PKCS12"; keyAlias = "chaman"
         storePassword = System.getenv("KEYSTORE_PASS"); keyPassword = System.getenv("KEYSTORE_PASS")
