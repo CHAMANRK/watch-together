@@ -30,12 +30,12 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
 
-private const val BG = "#0F1012"
+internal const val BG = "#0F1012"
 private const val SURFACE = "#1A1C20"
-private const val LINE = "#2E3137"
-private const val TEXT = "#F1F0EC"
+internal const val LINE = "#2E3137"
+internal const val TEXT = "#F1F0EC"
 private const val MUTED = "#8E9299"
-private const val ACCENT = "#E8A23A"
+internal const val ACCENT = "#E8A23A"
 
 private const val SHARE_URL = "https://chamanrk.github.io/watch-together/"
 private const val DB_URL = "https://chamanwatch9085-default-rtdb.asia-southeast1.firebasedatabase.app"
@@ -112,6 +112,7 @@ class MainActivity : Activity() {
     private var blocker: android.view.View? = null
     private var webPlay: ImageButton? = null
     private var webFull: ImageButton? = null
+    private var introPending = false
     private var movieVol = 130 // 100 se upar boost
     private var friendVol = 60
     private var micTrack: org.webrtc.AudioTrack? = null
@@ -147,10 +148,27 @@ class MainActivity : Activity() {
         view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         homePage()
         getPreferences(MODE_PRIVATE).let { movieVol = it.getInt("movie", 130); friendVol = it.getInt("friend", 60) }
-        checkUpdate()
-        if (b == null) openLink(intent) // recreate par dobara join na ho
+        fun start() {
+            checkUpdate()
+            if (b == null) openLink(intent) // recreate par dobara join na ho
+        }
+        val prefs = getPreferences(MODE_PRIVATE)
+        if (prefs.getBoolean("welcomeDone", false)) start()
+        else {
+            introPending = true
+            showWelcome(this, appVersion()) {
+                introPending = false
+                prefs.edit().putBoolean("welcomeDone", true).apply()
+                start()
+            }
+        }
     }
 
+    private fun appVersion() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
+    private fun versionLabel(tap: () -> Unit) = label("Version ${appVersion()}", 12f, MUTED).apply {
+        gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4))
+        setOnClickListener { tap() }
+    }
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun box(color: String, stroke: String? = null) = GradientDrawable().apply {
         setColor(Color.parseColor(color)); cornerRadius = dp(10).toFloat()
@@ -219,6 +237,7 @@ class MainActivity : Activity() {
             addView(android.view.View(context), LinearLayout.LayoutParams(-1, 0, 1f))
             put(button("Create room") { create() }, dp(54))
             put(button("Join room", false) { joinSheet() }, dp(54))
+            put(versionLabel { showWelcome(this@MainActivity, appVersion()) })
         })
     }
 
@@ -261,7 +280,8 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        openLink(intent)
+        if (introPending) setIntent(intent) // intro ke baad join hoga
+        else openLink(intent)
     }
 
     // chamanwatch://join?room=123456
@@ -391,6 +411,7 @@ class MainActivity : Activity() {
             slider("Movie", 200, movieVol) { movieVol = it }
             slider("Dost ki awaaz", 100, friendVol) { friendVol = it }
             if (isHost) put(button("Video badlo", false) { d.dismiss(); sourceSheet() }, dp(54))
+            put(versionLabel { d.dismiss(); showWelcome(this@MainActivity, appVersion()) })
         }
     }
 
