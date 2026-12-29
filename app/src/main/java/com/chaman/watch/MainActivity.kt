@@ -37,6 +37,7 @@ private const val TEXT = "#F1F0EC"
 private const val MUTED = "#8E9299"
 private const val ACCENT = "#E8A23A"
 
+private const val SHARE_URL = "https://chamanrk.github.io/watch-together/"
 private const val DB_URL = "https://chamanwatch9085-default-rtdb.asia-southeast1.firebasedatabase.app"
 
 // gol face circle. SurfaceView gol nahi katta, isliye TextureView
@@ -103,6 +104,10 @@ class MainActivity : Activity() {
     private var movieBox: FrameLayout? = null
     private var helper: SurfaceTextureHelper? = null
     private var answered = false
+    private var friendVoice: org.webrtc.AudioTrack? = null
+    private var booster: android.media.audiofx.LoudnessEnhancer? = null
+    private var movieVol = 130 // 100 se upar boost
+    private var friendVol = 60
     private var micTrack: org.webrtc.AudioTrack? = null
     private var camTrack: VideoTrack? = null
     private var camSource: VideoSource? = null
@@ -135,7 +140,9 @@ class MainActivity : Activity() {
         view.init(egl.eglBaseContext, null)
         view.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FIT)
         homePage()
+        getPreferences(MODE_PRIVATE).let { movieVol = it.getInt("movie", 130); friendVol = it.getInt("friend", 60) }
         checkUpdate()
+        if (b == null) openLink(intent) // recreate par dobara join na ho
     }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
@@ -246,16 +253,80 @@ class MainActivity : Activity() {
         sheet.setOnDismissListener { if (room == null) status = home }
     }
 
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        openLink(intent)
+    }
+
+    // chamanwatch://join?room=123456
+    private fun openLink(i: Intent?) {
+        val link = i?.data ?: return
+        if (link.scheme != "chamanwatch") return
+        val c = link.getQueryParameter("room") ?: return
+        if (!c.matches(Regex("\\d{6}"))) return
+        if (room != null) { toast("Pehle is room se bahar aao"); return }
+        waitingPage()
+        say("Jud raha he")
+        val fail = { t: String -> if (!isDestroyed) { homePage(); toast(t) } }
+        signIn(fail) { uid -> join(uid, c, fail) {} }
+    }
+
+    private fun shareLink(c: String) {
+        val text = "Chaman Watch pe saath movie dekhein\n$SHARE_URL?room=$c"
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share"))
+    }
+
+    private fun applyVolume() {
+        try {
+            val low = minOf(movieVol, 100) / 100f
+            player?.volume = low // dost ko jaane wali awaaz par asar nahi
+            track?.setVolume(low)
+            val boost = maxOf(0, movieVol - 100) * 9
+            val session = player?.audioSessionId ?: track?.audioSessionId
+            if (booster == null && session != null && boost > 0) booster = android.media.audiofx.LoudnessEnhancer(session)
+            booster?.setTargetGain(boost)
+            booster?.setEnabled(boost > 0)
+        } catch (_: Exception) { } // kuchh phone boost support nahi karte
+        try { friendVoice?.setVolume(friendVol / 100.0) } catch (_: Exception) { }
+    }
+
+    private fun LinearLayout.slider(title: String, limit: Int, now: Int, change: (Int) -> Unit) {
+        val name = label("$title  $now%", 14f, MUTED)
+        put(name, top = 20)
+        put(SeekBar(context).apply {
+            max = limit; progress = now
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(ACCENT))
+            thumbTintList = progressTintList
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, p: Int, user: Boolean) {
+                    if (!user) return
+                    name.text = "$title  $p%"; change(p); applyVolume()
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    getPreferences(MODE_PRIVATE).edit().putInt("movie", movieVol).putInt("friend", friendVol).apply()
+                }
+            })
+        }, dp(40), 4)
+    }
+
     private fun menuSheet(c: String) {
         popup(true) { d ->
             put(label("Room code", 13f, MUTED), top = 0)
             put(label(c, 32f, bold = true).apply { letterSpacing = 0.14f }, top = 4)
-            put(button("Code copy karo") {
+            val copy = button("Copy", false) {
                 (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
                     .setPrimaryClip(android.content.ClipData.newPlainText("Room code", c))
                 toast("Code copy ho gaya")
                 d.dismiss()
+            }
+            val share = button("Share") { d.dismiss(); shareLink(c) }
+            put(LinearLayout(context).apply {
+                addView(copy, LinearLayout.LayoutParams(0, -1, 1f).apply { rightMargin = dp(6) })
+                addView(share, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(6) })
             }, dp(54), 16)
+            slider("Movie", 200, movieVol) { movieVol = it }
+            slider("Dost ki awaaz", 100, friendVol) { friendVol = it }
             if (isHost && player != null) put(button("Video badlo", false) { d.dismiss(); pickFile() }, dp(54))
         }
     }
@@ -353,15 +424,18 @@ class MainActivity : Activity() {
 
     private fun addCallTracks() {
         val f = factory!!
-        micTrack = f.createAudioTrack("mic", f.createAudioSource(MediaConstraints())).also { it.setEnabled(false) }
+        micTrack = f.createAudioTrack("mic", f.createAudioSource(micRules())).also { it.setEnabled(false) }
         val source = f.createVideoSource(false).also { camSource = it }
         camTrack = f.createVideoTrack("cam", source).also { t -> t.setEnabled(false); mine?.let { t.addSink(it) } }
     }
 
-    // offer me pehla video = movie, doosra = camera
-    private fun videoLines(peer: PeerConnection) =
-        peer.transceivers.filter { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+    // auto gain band: awaaz apne aap tez na ho
+    private fun micRules() = MediaConstraints().apply {
+        listOf("googEchoCancellation" to "true", "googNoiseSuppression" to "true", "googHighpassFilter" to "true", "googAutoGainControl" to "false")
+            .forEach { mandatory.add(MediaConstraints.KeyValuePair(it.first, it.second)) }
+    }
 
+    // offer me pehla video = movie, doosra = camera
     private fun showFriend(line: RtpTransceiver) {
         val t = line.receiver.track() as? VideoTrack ?: return
         theirs?.let { t.addSink(it) }
@@ -369,16 +443,19 @@ class MainActivity : Activity() {
 
     private fun joinCallAsViewer(peer: PeerConnection) {
         val both = RtpTransceiver.RtpTransceiverDirection.SEND_RECV
-        peer.transceivers.forEach { line ->
+        // transceivers dobara mangne se purane track/sink hat jate he, isliye ek hi list
+        val all = peer.transceivers
+        all.forEach { line ->
             if (line.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) {
                 line.sender.setTrack(micTrack, false); line.setDirection(both)
+                friendVoice = line.receiver.track() as? org.webrtc.AudioTrack
             }
         }
-        // transceivers dobara mangne se purane sink hat jate he, isliye yahi ek list
-        val videos = peer.transceivers.filter { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+        val videos = all.filter { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
         (videos[0].receiver.track() as? VideoTrack)?.addSink(view)
         videos[1].sender.setTrack(camTrack, false); videos[1].setDirection(both)
         showFriend(videos[1])
+        applyVolume()
     }
 
     private fun tapMic() {
@@ -799,6 +876,7 @@ class MainActivity : Activity() {
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
         }
+        applyVolume()
         if (answered) ui.postDelayed({ player?.play() }, 500)
     }
 
@@ -810,7 +888,10 @@ class MainActivity : Activity() {
             peer.setRemoteDescription(sdp {
                 runOnUiThread {
                     if (!alive) return@runOnUiThread
-                    showFriend(videoLines(peer)[1])
+                    val all = peer.transceivers
+                    showFriend(all.filter { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }[1])
+                    friendVoice = all.firstOrNull { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO }?.receiver?.track() as? org.webrtc.AudioTrack
+                    applyVolume()
                     answered = true
                     ui.postDelayed({ player?.play() }, 3000)
                 }
@@ -879,7 +960,7 @@ class MainActivity : Activity() {
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(rate).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                 .setBufferSizeInBytes(rate * 2)
-                .build().also { track = it; it.play() }
+                .build().also { track = it; applyVolume(); it.play() }
             t.write(data, data.remaining(), AudioTrack.WRITE_NON_BLOCKING)
         }
     })
@@ -917,6 +998,7 @@ class MainActivity : Activity() {
         pc?.close()
         mine?.release()
         theirs?.release()
+        booster?.release()
         track?.release()
         view.release()
         super.onDestroy()

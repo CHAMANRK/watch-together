@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chaman Watch</title>
+<style>
+body{margin:0;background:#0F1012;color:#F1F0EC;font-family:sans-serif;padding:24px;max-width:420px}
+h1{font-size:20px;margin:0 0 16px;padding-bottom:16px;border-bottom:1px solid #2E3137}
+p{color:#8E9299}
+#code{font-size:32px;letter-spacing:5px;color:#F1F0EC;margin:0 0 24px}
+a{display:block;text-align:center;padding:16px;border-radius:10px;margin-top:12px;text-decoration:none;border:1px solid #2E3137;color:#F1F0EC}
+#open{background:#E8A23A;border-color:#E8A23A;color:#0F1012}
+</style>
+</head>
+<body>
+<h1>Chaman Watch</h1>
+<p>Room code</p>
+<div id="code">------</div>
+<a id="open" href="#">App me kholo</a>
+<a id="apk" href="https://github.com/CHAMANRK/watch-together/releases/latest">APK download</a>
+<p id="note">App nahi he to pehle APK install karo, phir ye link dobara kholo.</p>
+<script>
+var room = new URLSearchParams(location.search).get('room') || '';
+if (/^\d{6}$/.test(room)) {
+  document.getElementById('code').textContent = room;
+  var back = encodeURIComponent(location.origin + location.pathname + '?room=' + room + '&noapp=1');
+  document.getElementById('open').href = 'intent://join?room=' + room +
+    '#Intent;scheme=chamanwatch;package=com.chaman.watch;S.browser_fallback_url=' + back + ';end';
+} else {
+  document.getElementById('open').style.display = 'none';
+}
+if (location.search.indexOf('noapp') > -1)
+  document.getElementById('note').textContent = 'App nahi mili. APK install karo, phir ye link dobara kholo.';
+fetch('https://api.github.com/repos/CHAMANRK/watch-together/releases/latest')
+  .then(function (r) { return r.json(); })
+  .then(function (j) { document.getElementById('apk').href = j.assets[0].browser_download_url; })
+  .catch(function () {});
+</script>
+</body>
+</html>
