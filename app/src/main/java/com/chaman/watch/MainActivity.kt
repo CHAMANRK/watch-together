@@ -39,6 +39,43 @@ private const val ACCENT = "#E8A23A"
 
 private const val DB_URL = "https://chamanwatch9085-default-rtdb.asia-southeast1.firebasedatabase.app"
 
+// gol face circle. SurfaceView gol nahi katta, isliye TextureView
+private class Bubble(context: Context, eglContext: EglBase.Context, title: String, mirror: Boolean) :
+    FrameLayout(context), VideoSink, android.view.TextureView.SurfaceTextureListener {
+    private val renderer = EglRenderer(title)
+    private val cover = TextView(context).apply {
+        text = title; textSize = 14f; gravity = Gravity.CENTER
+        setTextColor(Color.parseColor(MUTED)); setBackgroundColor(Color.parseColor(SURFACE))
+    }
+
+    init {
+        renderer.init(eglContext, EglBase.CONFIG_PLAIN, GlRectDrawer())
+        renderer.setLayoutAspectRatio(1f)
+        renderer.setMirror(mirror)
+        val texture = android.view.TextureView(context)
+        texture.surfaceTextureListener = this
+        addView(texture, LayoutParams(-1, -1))
+        addView(cover, LayoutParams(-1, -1))
+        outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(v: android.view.View, o: android.graphics.Outline) { o.setOval(0, 0, v.width, v.height) }
+        }
+        clipToOutline = true
+    }
+
+    fun live(on: Boolean) { cover.visibility = if (on) GONE else VISIBLE }
+    fun release() = renderer.release()
+    override fun onFrame(frame: VideoFrame) = renderer.onFrame(frame)
+    override fun onSurfaceTextureAvailable(s: android.graphics.SurfaceTexture, w: Int, h: Int) { renderer.createEglSurface(s) }
+    override fun onSurfaceTextureSizeChanged(s: android.graphics.SurfaceTexture, w: Int, h: Int) {}
+    override fun onSurfaceTextureUpdated(s: android.graphics.SurfaceTexture) {}
+    override fun onSurfaceTextureDestroyed(s: android.graphics.SurfaceTexture): Boolean {
+        val done = java.util.concurrent.CountDownLatch(1)
+        renderer.releaseEglSurface { done.countDown() }
+        done.await(1, java.util.concurrent.TimeUnit.SECONDS)
+        return true
+    }
+}
+
 class MainActivity : Activity() {
     private val egl by lazy { EglBase.create() }
     private lateinit var view: SurfaceViewRenderer
@@ -51,6 +88,19 @@ class MainActivity : Activity() {
     private var ctrl: DataChannel? = null
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
     private var controlPanel: LinearLayout? = null
+    private var mine: Bubble? = null
+    private var theirs: Bubble? = null
+    private var callBody: LinearLayout? = null
+    private var dock: android.view.View? = null
+    private var bubbleLayer: FrameLayout? = null
+    private var micBtn: ImageButton? = null
+    private var camBtn: ImageButton? = null
+    private var micTrack: org.webrtc.AudioTrack? = null
+    private var camTrack: VideoTrack? = null
+    private var camSource: VideoSource? = null
+    private var camera: CameraVideoCapturer? = null
+    private var micOn = false
+    private var camOn = false
     private var playBtn: ImageButton? = null
     private var seek: SeekBar? = null
     private var time: TextView? = null
@@ -217,21 +267,165 @@ class MainActivity : Activity() {
             }
         }
         playBtn = icon(R.drawable.ic_play, "Play ya pause") { toggle() }
+        micBtn = icon(if (micOn) R.drawable.ic_mic else R.drawable.ic_mic_off, "Mic on ya off") { tapMic() }
+        camBtn = icon(if (camOn) R.drawable.ic_cam else R.drawable.ic_cam_off, "Camera on ya off") { tapCam() }
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            if (isHost) addView(textIcon("−10") { skip(-10000) }, LinearLayout.LayoutParams(dp(48), dp(48)))
-            addView(playBtn!!, LinearLayout.LayoutParams(dp(48), dp(48)))
-            if (isHost) addView(textIcon("+10") { skip(10000) }, LinearLayout.LayoutParams(dp(48), dp(48)))
-            addView(time!!, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
-            addView(icon(R.drawable.ic_full, "Fullscreen") { fullscreen(!full) }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            fun slot() = LinearLayout.LayoutParams(dp(44), dp(44))
+            if (isHost) addView(textIcon("−10") { skip(-10000) }, slot())
+            addView(playBtn!!, slot())
+            if (isHost) addView(textIcon("+10") { skip(10000) }, slot())
+            addView(android.view.View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(micBtn!!, slot())
+            addView(camBtn!!, slot())
+            addView(icon(R.drawable.ic_full, "Fullscreen") { fullscreen(!full) }, slot())
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(4))
             setBackgroundColor(Color.parseColor("#B3000000")); visibility = android.view.View.GONE
             isClickable = true
+            addView(time!!, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(12) })
             addView(seek!!, LinearLayout.LayoutParams(-1, dp(32)))
             addView(row)
         }
+    }
+
+    // ---- video call ----
+    private fun addCallTracks() {
+        val f = factory!!
+        micTrack = f.createAudioTrack("mic", f.createAudioSource(MediaConstraints())).also { it.setEnabled(false) }
+        val source = f.createVideoSource(false).also { camSource = it }
+        camTrack = f.createVideoTrack("cam", source).also { t -> t.setEnabled(false); mine?.let { t.addSink(it) } }
+    }
+
+    // offer me pehla video = movie, doosra = camera
+    private fun videoLines(peer: PeerConnection) =
+        peer.transceivers.filter { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+
+    private fun showFriend(line: RtpTransceiver) {
+        val t = line.receiver.track() as? VideoTrack ?: return
+        theirs?.let { t.addSink(it) }
+    }
+
+    private fun joinCallAsViewer(peer: PeerConnection) {
+        val both = RtpTransceiver.RtpTransceiverDirection.SEND_RECV
+        peer.transceivers.forEach { line ->
+            if (line.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO) {
+                line.sender.setTrack(micTrack, false); line.setDirection(both)
+            }
+        }
+        // transceivers dobara mangne se purane sink hat jate he, isliye yahi ek list
+        val videos = peer.transceivers.filter { it.mediaType == MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+        (videos[0].receiver.track() as? VideoTrack)?.addSink(view)
+        videos[1].sender.setTrack(camTrack, false); videos[1].setDirection(both)
+        showFriend(videos[1])
+    }
+
+    private fun tapMic() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 10); return
+        }
+        val peer = pc ?: return
+        micOn = !micOn
+        micTrack?.setEnabled(micOn)
+        peer.setAudioRecording(micOn)
+        micBtn?.setImageResource(if (micOn) R.drawable.ic_mic else R.drawable.ic_mic_off)
+    }
+
+    private fun tapCam() {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 11); return
+        }
+        if (camTrack == null) return
+        if (!camOn && !startCamera()) return
+        if (camOn) camera?.stopCapture()
+        camOn = !camOn
+        camTrack?.setEnabled(camOn)
+        mine?.live(camOn)
+        camBtn?.setImageResource(if (camOn) R.drawable.ic_cam else R.drawable.ic_cam_off)
+        tell("CAM:${if (camOn) 1 else 0}")
+    }
+
+    private fun startCamera(): Boolean {
+        try {
+            val c = camera ?: run {
+                val all = Camera2Enumerator(this)
+                val id = all.deviceNames.firstOrNull { all.isFrontFacing(it) } ?: all.deviceNames.first()
+                all.createCapturer(id, null).also {
+                    it.initialize(SurfaceTextureHelper.create("camera", egl.eglBaseContext), applicationContext, camSource!!.capturerObserver)
+                    camera = it
+                }
+            }
+            c.startCapture(320, 240, 20)
+            return true
+        } catch (e: Exception) {
+            say("Camera nahi khula: ${e.message}")
+            return false
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (grantResults.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Permission nahi mili. Phone Settings > Apps > Chaman Watch me do", Toast.LENGTH_LONG).show()
+        } else if (requestCode == 10) tapMic() else if (requestCode == 11) tapCam()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (camOn) camera?.stopCapture()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (camOn) startCamera()
+    }
+
+    // circles ko unki jagah par rakho
+    private fun parkBubbles() {
+        val d = dock ?: return
+        val layer = bubbleLayer ?: return
+        val at = IntArray(2); d.getLocationInWindow(at)
+        val base = IntArray(2); layer.getLocationInWindow(base)
+        val size = dp(92)
+        val wide = d.width > d.height
+        listOfNotNull(theirs, mine).forEachIndexed { i, b ->
+            val step = (i * 2 + 1) / 4f
+            b.x = at[0] - base[0] + (if (wide) d.width * step else d.width / 2f) - size / 2f
+            b.y = at[1] - base[1] + (if (wide) d.height / 2f else d.height * step) - size / 2f
+        }
+    }
+
+    private fun draggable(b: Bubble) {
+        var dx = 0f
+        var dy = 0f
+        b.setOnTouchListener { v, e ->
+            val layer = v.parent as android.view.View
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> { dx = v.x - e.rawX; dy = v.y - e.rawY }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    v.x = (e.rawX + dx).coerceIn(0f, maxOf(0f, (layer.width - v.width).toFloat()))
+                    v.y = (e.rawY + dy).coerceIn(0f, maxOf(0f, (layer.height - v.height).toFloat()))
+                }
+            }
+            true
+        }
+    }
+
+    // seedha: movie ke neeche jagah. tedha: side me
+    private fun arrangeCall() {
+        val body = callBody ?: return
+        val d = dock ?: return
+        val movie = body.getChildAt(0)
+        val wide = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        body.orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        movie.layoutParams = if (wide) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, 0, 1f)
+        d.layoutParams = if (wide) LinearLayout.LayoutParams(dp(108), -1) else LinearLayout.LayoutParams(-1, dp(108))
+        body.post { parkBubbles() }
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        arrangeCall()
     }
 
     private fun showControls() {
@@ -298,11 +492,12 @@ class MainActivity : Activity() {
 
     private fun listenCtrl(d: DataChannel) = d.registerObserver(object : DataChannel.Observer {
         override fun onBufferedAmountChange(p: Long) {}
-        override fun onStateChange() {}
+        override fun onStateChange() { runOnUiThread { if (alive) tell("CAM:${if (camOn) 1 else 0}") } }
         override fun onMessage(m: DataChannel.Buffer) {
             if (!alive) return
             val msg = ByteArray(m.data.remaining()).also { m.data.get(it) }.decodeToString()
             when {
+                msg.startsWith("CAM:") -> runOnUiThread { theirs?.live(msg == "CAM:1") }
                 isHost -> runOnUiThread { if (msg == "PLAY") setPlaying(true) else if (msg == "PAUSE") setPlaying(false) }
                 msg == "F" -> track?.run { pause(); flush(); play() } // purani awaaz saaf
                 msg.startsWith("S:") -> {
@@ -336,14 +531,32 @@ class MainActivity : Activity() {
             setOnClickListener { tapVideo() }
         }
         view.setOnClickListener { tapVideo() }
-        setContentView(page {
+        val friend = Bubble(this, egl.eglBaseContext, "Dost", false).also { theirs = it }
+        val self = Bubble(this, egl.eglBaseContext, "Tum", true).also { mine = it }
+        val space = android.view.View(this).also { dock = it }
+        val body = LinearLayout(this).apply {
+            addView(frame)
+            addView(space)
+        }.also { callBody = it }
+        val content = page {
             put(head, top = 0)
-            addView(frame, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(16) })
+            addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(16) })
             put(status.also { bars.add(it) })
             if (isHost) put(button("Video chuno") {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
             }.also { bars.add(it) }, dp(54))
+        }
+        val layer = FrameLayout(this).apply {
+            listOf(friend, self).forEach { draggable(it); addView(it, FrameLayout.LayoutParams(dp(92), dp(92))) }
+        }.also { bubbleLayer = it }
+        setContentView(FrameLayout(this).apply {
+            addView(content, FrameLayout.LayoutParams(-1, -1))
+            addView(layer, FrameLayout.LayoutParams(-1, -1))
         })
+        space.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (l != ol || t != ot || r != or || b != ob) space.post { parkBubbles() }
+        }
+        arrangeCall()
         if (isHost) ui.post(tick)
     }
 
@@ -416,7 +629,7 @@ class MainActivity : Activity() {
             .createPeerConnectionFactory()
         val cfg = PeerConnection.RTCConfiguration(listOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()))
         cfg.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-        return factory!!.createPeerConnection(cfg, object : PeerConnection.Observer {
+        val made = factory!!.createPeerConnection(cfg, object : PeerConnection.Observer {
             override fun onIceGatheringChange(s: PeerConnection.IceGatheringState) { if (s == PeerConnection.IceGatheringState.COMPLETE) gathered = true }
             override fun onIceConnectionChange(s: PeerConnection.IceConnectionState) { when (s) {
                 PeerConnection.IceConnectionState.CHECKING -> say("Jud raha he...")
@@ -428,7 +641,6 @@ class MainActivity : Activity() {
             override fun onDataChannel(d: DataChannel) {
                 if (d.label() == "ctrl") { ctrl = d; listenCtrl(d) } else { channel = d; listen(d) }
             }
-            override fun onAddTrack(r: RtpReceiver, streams: Array<out MediaStream>) { (r.track() as? VideoTrack)?.addSink(view) }
             override fun onSignalingChange(s: PeerConnection.SignalingState) {}
             override fun onIceConnectionReceivingChange(b: Boolean) {}
             override fun onIceCandidate(c: IceCandidate) {}
@@ -437,6 +649,8 @@ class MainActivity : Activity() {
             override fun onRemoveStream(s: MediaStream) {}
             override fun onRenegotiationNeeded() {}
         })!!
+        made.setAudioRecording(false) // mic button dabane tak mic band
+        return made
     }
 
     private fun startHost(uri: Uri) {
@@ -448,6 +662,9 @@ class MainActivity : Activity() {
         peer.addTrack(video, listOf("s"))
         channel = peer.createDataChannel("audio", DataChannel.Init().apply { maxRetransmits = 0 })
         ctrl = peer.createDataChannel("ctrl", DataChannel.Init()).also { listenCtrl(it) }
+        addCallTracks()
+        peer.addTrack(camTrack, listOf("call"))
+        peer.addTrack(micTrack, listOf("call"))
 
         val helper = SurfaceTextureHelper.create("frames", egl.eglBaseContext)
         helper.setTextureSize(1280, 720)
@@ -492,15 +709,20 @@ class MainActivity : Activity() {
         r.child("offer").setValue(peer.localDescription.description)
         say("Ready. Dost ko code bhejo")
         watch(r.child("answer")) { answer ->
-            peer.setRemoteDescription(sdp { view.postDelayed({ player?.play() }, 3000) }, SessionDescription(SessionDescription.Type.ANSWER, answer))
+            peer.setRemoteDescription(sdp {
+                runOnUiThread { if (alive) showFriend(videoLines(peer)[1]) }
+                view.postDelayed({ player?.play() }, 3000)
+            }, SessionDescription(SessionDescription.Type.ANSWER, answer))
         }
     }
 
     private fun startViewer() {
         val peer = newPeer().also { pc = it }
         val r = room ?: return
+        addCallTracks()
         watch(r.child("offer")) { offer ->
             peer.setRemoteDescription(sdp {
+                joinCallAsViewer(peer)
                 peer.createAnswer(sdp { a ->
                     peer.setLocalDescription(sdp {
                         thread { safe { waitIce(); r.child("answer").setValue(peer.localDescription.description) } }
@@ -587,7 +809,12 @@ class MainActivity : Activity() {
         leave()
         player?.release()
         channel?.unregisterObserver()
+        camera?.stopCapture()
+        camera?.dispose()
+        pc?.setAudioRecording(false)
         pc?.close()
+        mine?.release()
+        theirs?.release()
         track?.release()
         view.release()
         super.onDestroy()

@@ -18,7 +18,8 @@ Hinglish, concept pehle confirm, step device test pass hone par hi aage, koi key
 - Abhi 1 host + 1 viewer (max 4 baaki). Viewer dobara aaye to naya room banana padta he.
 - Audio PCM data channel (test approach), TURN nahi.
 
-- v0.4: naya UI (charcoal + amber #E8A23A, left aligned, join = bottom sheet, purple nahi). Video controls: host = play/pause, seek, +-10s, file badalna; dost = sirf play/pause + fullscreen. "ctrl" data channel (reliable): S:pos:dur:playing, PLAY, PAUSE, F (audio flush). Build fix: field "overlay" View.overlay se takraya, naam controlPanel. Build + device test PENDING
+- v0.4: naya UI (charcoal + amber #E8A23A, left aligned, join = bottom sheet, purple nahi). Video controls: host = play/pause, seek, +-10s, file badalna; dost = sirf play/pause + fullscreen. "ctrl" data channel (reliable): S:pos:dur:playing, PLAY, PAUSE, F (audio flush). Build fix: field "overlay" View.overlay se takraya, naam controlPanel. Device pe pass (backup tag v0.4)
+- v0.5: video call 1:1. Gol face circles (Bubble = TextureView+EglRenderer), movie ke bahar dock (seedha neeche, tedha side), drag ho sakte. Mic/cam button control bar me, default band, permission pehli baar dabane par. Tracks offer me pehle se: video[0]=movie, video[1]=camera; CAM:0/1 ctrl channel par. Echo: earphone behtar. Icon sirf play. Build + device test PENDING
 
 ## Setup
 - App id com.chaman.watch, repo CHAMANRK/watch-together (update check ke liye public)
