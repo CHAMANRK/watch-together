@@ -6,6 +6,7 @@ Kotlin native (WebView nahi), Media3 ExoPlayer, stream-webrtc-android, Firebase 
 
 ## Layout
 - app/src/main/java/com/chaman/watch/MainActivity.kt (test app poora)
+- YouTube.kt (WebView sync), README.md, docs/index.html (share link)
 - .github/workflows/build.yml
 
 ## Rules
@@ -23,7 +24,8 @@ Hinglish, concept pehle confirm, step device test pass hone par hi aage, koi key
 
 - v0.7: (0.5 release bina call ke bani thi, isliye call 0.6 me gaya; uska test isi version me). Home par top bar sirf naam, hints hataye; room page par status + 3-line menu (code, copy, video badlo); host ko video se pehle gol (+); dost video aane tak waiting screen (mic/cam wahin); connection room bante hi, player file chunne par; update popup app style. Device pe pass (backup tag v0.7)
 - v0.8: menu me volume slider (Movie 0-200, >100 LoudnessEnhancer; Dost 0-100, default 60), mic auto gain band; Copy/Share split; share link docs/index.html (GitHub Pages) -> chamanwatch://join?room=code, app na ho to latest release APK. Device pe pass (backup tag v0.8)
-- v0.9: YouTube (YouTube.kt, system WebView). Host browse kare; har 500ms {url,time,paused,ad} "Y:" ctrl message; dost wahi video load karke sync (>2s drift par seek), uska page touch band, play/pause button se. Source chooser: Video file / YouTube. Agla: Instagram reels (v0.10). Build + device test PENDING
+- v0.9: YouTube (YouTube.kt, system WebView). Host browse kare; har 500ms {url,time,paused,ad} "Y:" ctrl message; dost wahi video load karke sync (>2s drift par seek), uska page touch band, play/pause button se. Source chooser: Video file / YouTube. Agla: Instagram reels (v0.11). Device pe pass (backup tag v0.9)
+- v0.10: dost ki screen pe connect hote hi spinner band, text "✓ Connect ho gaya / Partner ke video chalane ka wait karo"; ruka/fail par bhi spinner band + saaf text. README.md add. Users English nahi jaante, user-facing text aasaan Hinglish. Build + device test PENDING
 
 ## Setup
 - App id com.chaman.watch, repo CHAMANRK/watch-together (update check ke liye public)

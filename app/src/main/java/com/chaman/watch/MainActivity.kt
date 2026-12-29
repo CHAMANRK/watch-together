@@ -873,6 +873,12 @@ class MainActivity : Activity() {
 
     private fun say(s: String) = runOnUiThread { status.text = s; waitText?.text = s.removePrefix("● ") }
 
+    // dost ki waiting screen: spinner sirf judte waqt
+    private fun waitState(spin: Boolean, text: String? = null) = runOnUiThread {
+        (waiting as? LinearLayout)?.getChildAt(0)?.visibility = if (spin) android.view.View.VISIBLE else android.view.View.GONE
+        if (text != null) waitText?.apply { this.text = text }
+    }
+
     private fun newPeer(): PeerConnection {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(applicationContext).createInitializationOptions())
         factory = PeerConnectionFactory.builder()
@@ -884,10 +890,10 @@ class MainActivity : Activity() {
         val made = factory!!.createPeerConnection(cfg, object : PeerConnection.Observer {
             override fun onIceGatheringChange(s: PeerConnection.IceGatheringState) { if (s == PeerConnection.IceGatheringState.COMPLETE) gathered = true }
             override fun onIceConnectionChange(s: PeerConnection.IceConnectionState) { when (s) {
-                PeerConnection.IceConnectionState.CHECKING -> say("● Jud raha he")
-                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> say("● Connected")
-                PeerConnection.IceConnectionState.DISCONNECTED -> say("● Connection ruka")
-                PeerConnection.IceConnectionState.FAILED -> say("● Connect nahi hua")
+                PeerConnection.IceConnectionState.CHECKING -> { say("● Jud raha he"); waitState(true) }
+                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> { say("● Connected"); waitState(false, "✓ Connect ho gaya\nPartner ke video chalane ka wait karo") }
+                PeerConnection.IceConnectionState.DISCONNECTED -> { say("● Connection ruka"); waitState(false, "Connection ruk gaya\nInternet check karo") }
+                PeerConnection.IceConnectionState.FAILED -> { say("● Connect nahi hua"); waitState(false, "Connect nahi hua\nPartner se naya room banane ko bolo") }
                 else -> {}
             }  }
             override fun onDataChannel(d: DataChannel) {
