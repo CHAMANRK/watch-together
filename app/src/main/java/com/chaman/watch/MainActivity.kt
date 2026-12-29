@@ -166,9 +166,12 @@ class MainActivity : Activity() {
 
     private fun appVersion() = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
     private fun versionLabel(tap: () -> Unit) = label("Version ${appVersion()}", 12f, MUTED).apply {
-        gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4))
+        gravity = Gravity.CENTER; setPadding(dp(8), dp(12), dp(8), dp(4))
         setOnClickListener { tap() }
     }
+    // sirf text jitni chaudai, poori line tap na ho
+    private fun LinearLayout.putVersion(v: android.view.View) =
+        addView(v, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(12) })
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
     private fun box(color: String, stroke: String? = null) = GradientDrawable().apply {
         setColor(Color.parseColor(color)); cornerRadius = dp(10).toFloat()
@@ -237,7 +240,7 @@ class MainActivity : Activity() {
             addView(android.view.View(context), LinearLayout.LayoutParams(-1, 0, 1f))
             put(button("Create room") { create() }, dp(54))
             put(button("Join room", false) { joinSheet() }, dp(54))
-            put(versionLabel { showWelcome(this@MainActivity, appVersion()) })
+            putVersion(versionLabel { showWelcome(this@MainActivity, appVersion()) })
         })
     }
 
@@ -411,7 +414,7 @@ class MainActivity : Activity() {
             slider("Movie", 200, movieVol) { movieVol = it }
             slider("Dost ki awaaz", 100, friendVol) { friendVol = it }
             if (isHost) put(button("Video badlo", false) { d.dismiss(); sourceSheet() }, dp(54))
-            put(versionLabel { d.dismiss(); showWelcome(this@MainActivity, appVersion()) })
+            putVersion(versionLabel { d.dismiss(); showWelcome(this@MainActivity, appVersion()) })
         }
     }
 

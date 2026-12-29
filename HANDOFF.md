@@ -26,7 +26,8 @@ Hinglish, concept pehle confirm, step device test pass hone par hi aage, koi key
 - v0.8: menu me volume slider (Movie 0-200, >100 LoudnessEnhancer; Dost 0-100, default 60), mic auto gain band; Copy/Share split; share link docs/index.html (GitHub Pages) -> chamanwatch://join?room=code, app na ho to latest release APK. Device pe pass (backup tag v0.8)
 - v0.9: YouTube (YouTube.kt, system WebView). Host browse kare; har 500ms {url,time,paused,ad} "Y:" ctrl message; dost wahi video load karke sync (>2s drift par seek), uska page touch band, play/pause button se. Source chooser: Video file / YouTube. Agla: Instagram reels (v0.11). Device pe pass (backup tag v0.9)
 - v0.10: dost ki screen pe connect hote hi spinner band, text "✓ Connect ho gaya / Partner ke video chalane ka wait karo"; ruka/fail par bhi spinner band + saaf text. README.md add. Users English nahi jaante, user-facing text aasaan Hinglish. Device pe pass (backup tag v0.10)
-- v0.11: intro (Welcome.kt, 3 page, typewriter + vibration + sound), pehli baar apne aap; home aur room menu me "Version x" dabane par dobara. Welcome text me version. Credit: Made by Najeef / Requested by Ashraf. Build + device test PENDING. Reels ab iske baad.
+- v0.11: intro (Welcome.kt, 3 page, typewriter + vibration + sound), pehli baar apne aap; home aur room menu me "Version x" dabane par dobara. Welcome text me version. Credit: Made by Najeef / Requested by Ashraf. v0.11 device pe pass.
+- v0.11.1: fix, "Version x" par sirf text tap hota hai (poori line nahi). Device test PENDING. Reels ab iske baad.
 
 ## Setup
 - App id com.chaman.watch, repo CHAMANRK/watch-together (update check ke liye public)
