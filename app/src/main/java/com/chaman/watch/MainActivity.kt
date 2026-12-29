@@ -93,8 +93,16 @@ class MainActivity : Activity() {
     private var callBody: LinearLayout? = null
     private var dock: android.view.View? = null
     private var bubbleLayer: FrameLayout? = null
-    private var micBtn: ImageButton? = null
-    private var camBtn: ImageButton? = null
+    private val micBtns = mutableListOf<ImageButton>()
+    private val camBtns = mutableListOf<ImageButton>()
+    private var topBar: android.view.View? = null
+    private var callBar: android.view.View? = null
+    private var waiting: android.view.View? = null
+    private var waitText: TextView? = null
+    private var addButton: android.view.View? = null
+    private var movieBox: FrameLayout? = null
+    private var helper: SurfaceTextureHelper? = null
+    private var answered = false
     private var micTrack: org.webrtc.AudioTrack? = null
     private var camTrack: VideoTrack? = null
     private var camSource: VideoSource? = null
@@ -143,6 +151,7 @@ class MainActivity : Activity() {
         text = s; isAllCaps = false; textSize = 16f; stateListAnimator = null
         setTextColor(Color.parseColor(if (primary) BG else TEXT))
         background = if (primary) box(ACCENT) else box(BG, LINE)
+        minHeight = 0; minimumHeight = 0
         setOnClickListener { tap(this) }
     }
     private fun LinearLayout.put(v: android.view.View, h: Int = -2, top: Int = 12) =
@@ -159,81 +168,129 @@ class MainActivity : Activity() {
         addView(inner, LinearLayout.LayoutParams(-1, -1))
     }
 
-    private fun homePage() {
-        status = label("", 14f, MUTED)
-        setContentView(page {
-            put(label("Chaman Watch", 28f, bold = true), top = 24)
-            put(label("Apni movie file, dost ke phone pe bhi.", 15f, MUTED), top = 6)
-            addView(android.view.View(context), LinearLayout.LayoutParams(-1, 0, 1f))
-            put(status)
-            put(button("Create room") { b -> b.isEnabled = false; signIn(b) { uid -> create(uid, b) } }, dp(54))
-            put(button("Join room", false) { joinSheet() }, dp(54))
-        })
+    private fun toast(s: String) = runOnUiThread { Toast.makeText(this, s, Toast.LENGTH_LONG).show() }
+
+    private fun spinner() = ProgressBar(this).apply {
+        indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.parseColor(ACCENT))
     }
 
-    private fun joinSheet() {
-        val home = status
-        val sheet = android.app.Dialog(this)
-        sheet.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
-        val code = EditText(this).apply {
-            hint = "6 digit code"; inputType = InputType.TYPE_CLASS_NUMBER; textSize = 22f
-            setTextColor(Color.parseColor(TEXT)); setHintTextColor(Color.parseColor(MUTED))
-            background = box(BG, LINE); setPadding(dp(16), 0, dp(16), 0)
-            filters = arrayOf(InputFilter.LengthFilter(6))
-        }
-        val error = label("", 14f, MUTED)
+    // app ke style ka popup: neeche wali sheet ya beech wala card
+    private fun popup(bottom: Boolean, build: LinearLayout.(android.app.Dialog) -> Unit): android.app.Dialog {
+        val d = android.app.Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(24), dp(24), dp(24))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor(SURFACE))
                 val r = dp(20).toFloat()
-                cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                val low = if (bottom) 0f else r
+                cornerRadii = floatArrayOf(r, r, r, r, low, low, low, low)
             }
+            build(d)
+        }
+        d.setContentView(body)
+        d.window?.apply {
+            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+            setGravity(if (bottom) Gravity.BOTTOM else Gravity.CENTER)
+        }
+        d.show()
+        d.window?.setLayout(if (bottom) -1 else minOf(resources.displayMetrics.widthPixels - dp(48), dp(340)), -2)
+        return d
+    }
+
+    private fun homePage() {
+        status = label("", 14f, MUTED)
+        setContentView(page {
+            put(label("Chaman Watch", 20f, bold = true), top = 0)
+            put(android.view.View(context).apply { setBackgroundColor(Color.parseColor(LINE)) }, dp(1), 16)
+            addView(android.view.View(context), LinearLayout.LayoutParams(-1, 0, 1f))
+            put(button("Create room") { create() }, dp(54))
+            put(button("Join room", false) { joinSheet() }, dp(54))
+        })
+    }
+
+    private fun waitingPage() {
+        status = label("Room ban raha he", 15f, MUTED).apply { gravity = Gravity.CENTER }
+        setContentView(page {
+            gravity = Gravity.CENTER
+            addView(spinner(), LinearLayout.LayoutParams(dp(44), dp(44)))
+            put(status, top = 20)
+        })
+    }
+
+    private fun joinSheet() {
+        val home = status
+        val sheet = popup(true) { d ->
+            val code = EditText(context).apply {
+                hint = "6 digit code"; inputType = InputType.TYPE_CLASS_NUMBER; textSize = 22f
+                setTextColor(Color.parseColor(TEXT)); setHintTextColor(Color.parseColor(MUTED))
+                background = box(BG, LINE); setPadding(dp(16), 0, dp(16), 0)
+                filters = arrayOf(InputFilter.LengthFilter(6))
+            }
+            val error = label("", 14f, MUTED)
             put(label("Join room", 20f, bold = true), top = 0)
-            put(label("Host ne jo code bheja he wo likho.", 14f, MUTED), top = 6)
             put(code, dp(56), 18)
             put(error, top = 8)
             put(button("Join") { b ->
                 val c = code.text.toString()
                 status = error
-                if (c.length != 6) say("Poora 6 digit code likho") else { b.isEnabled = false; signIn(b) { uid -> join(uid, c, b) { sheet.dismiss() } } }
+                if (c.length != 6) say("6 digit code likho") else {
+                    b.isEnabled = false
+                    val fail = { t: String -> b.isEnabled = true; say(t) }
+                    signIn(fail) { uid -> join(uid, c, fail) { d.dismiss() } }
+                }
             }, dp(54), 8)
+            code.requestFocus()
         }
-        sheet.setContentView(body)
+        sheet.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         sheet.setOnDismissListener { if (room == null) status = home }
-        sheet.window?.apply {
-            setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
-            setGravity(Gravity.BOTTOM)
-            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
-        }
-        sheet.show()
-        sheet.window?.setLayout(-1, -2)
-        code.requestFocus()
     }
 
-    private fun signIn(b: Button, done: (String) -> Unit) {
-        say("Connect ho raha he...")
+    private fun menuSheet(c: String) {
+        popup(true) { d ->
+            put(label("Room code", 13f, MUTED), top = 0)
+            put(label(c, 32f, bold = true).apply { letterSpacing = 0.14f }, top = 4)
+            put(button("Code copy karo") {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Room code", c))
+                toast("Code copy ho gaya")
+                d.dismiss()
+            }, dp(54), 16)
+            if (isHost && player != null) put(button("Video badlo", false) { d.dismiss(); pickFile() }, dp(54))
+        }
+    }
+
+    private fun pickFile() =
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
+
+    private fun signIn(fail: (String) -> Unit, done: (String) -> Unit) {
         val auth = FirebaseAuth.getInstance()
         auth.currentUser?.let { done(it.uid); return }
         auth.signInAnonymously()
             .addOnSuccessListener { done(it.user!!.uid) }
-            .addOnFailureListener { b.isEnabled = true; say("Login fail: ${it.message}") }
+            .addOnFailureListener { fail("Login fail: ${it.message}") }
     }
 
     private fun rooms() = FirebaseDatabase.getInstance(DB_URL).getReference("rooms")
 
-    private fun create(uid: String, b: Button) {
-        val c = (100000..999999).random().toString()
-        val r = rooms().child(c)
-        // rules: dusre ke room par write fail hoga
-        r.setValue(mapOf("host" to uid))
-            .addOnSuccessListener { room = r; isHost = true; r.onDisconnect().removeValue(); roomPage(c) }
-            .addOnFailureListener { b.isEnabled = true; say("Room nahi bana: ${it.message}") }
+    private fun create() {
+        waitingPage()
+        val fail = { t: String -> if (!isDestroyed) { homePage(); toast(t) } }
+        signIn(fail) { uid ->
+            val c = (100000..999999).random().toString()
+            val r = rooms().child(c)
+            // rules: dusre ke room par write fail hoga
+            r.setValue(mapOf("host" to uid))
+                .addOnSuccessListener {
+                    if (isDestroyed) r.removeValue()
+                    else { room = r; isHost = true; r.onDisconnect().removeValue(); roomPage(c); startHost() }
+                }
+                .addOnFailureListener { fail("Room nahi bana: ${it.message}") }
+        }
     }
 
-    private fun join(uid: String, c: String, b: Button, close: () -> Unit) {
+    private fun join(uid: String, c: String, fail: (String) -> Unit, close: () -> Unit) {
         val r = rooms().child(c)
-        fun fail(t: String) { b.isEnabled = true; say(t) }
         r.child("host").get().addOnSuccessListener { h ->
             if (!h.exists()) fail("Ye room nahi mila")
             else r.child("guest").setValue(uid)
@@ -267,8 +324,8 @@ class MainActivity : Activity() {
             }
         }
         playBtn = icon(R.drawable.ic_play, "Play ya pause") { toggle() }
-        micBtn = icon(if (micOn) R.drawable.ic_mic else R.drawable.ic_mic_off, "Mic on ya off") { tapMic() }
-        camBtn = icon(if (camOn) R.drawable.ic_cam else R.drawable.ic_cam_off, "Camera on ya off") { tapCam() }
+        val mic = micButton()
+        val cam = camButton()
         val row = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             fun slot() = LinearLayout.LayoutParams(dp(44), dp(44))
@@ -276,8 +333,8 @@ class MainActivity : Activity() {
             addView(playBtn!!, slot())
             if (isHost) addView(textIcon("+10") { skip(10000) }, slot())
             addView(android.view.View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(micBtn!!, slot())
-            addView(camBtn!!, slot())
+            addView(mic, slot())
+            addView(cam, slot())
             addView(icon(R.drawable.ic_full, "Fullscreen") { fullscreen(!full) }, slot())
         }
         return LinearLayout(this).apply {
@@ -291,6 +348,9 @@ class MainActivity : Activity() {
     }
 
     // ---- video call ----
+    private fun micButton() = icon(if (micOn) R.drawable.ic_mic else R.drawable.ic_mic_off, "Mic on ya off") { tapMic() }.also { micBtns.add(it) }
+    private fun camButton() = icon(if (camOn) R.drawable.ic_cam else R.drawable.ic_cam_off, "Camera on ya off") { tapCam() }.also { camBtns.add(it) }
+
     private fun addCallTracks() {
         val f = factory!!
         micTrack = f.createAudioTrack("mic", f.createAudioSource(MediaConstraints())).also { it.setEnabled(false) }
@@ -329,7 +389,7 @@ class MainActivity : Activity() {
         micOn = !micOn
         micTrack?.setEnabled(micOn)
         peer.setAudioRecording(micOn)
-        micBtn?.setImageResource(if (micOn) R.drawable.ic_mic else R.drawable.ic_mic_off)
+        micBtns.forEach { it.setImageResource(if (micOn) R.drawable.ic_mic else R.drawable.ic_mic_off) }
     }
 
     private fun tapCam() {
@@ -342,7 +402,7 @@ class MainActivity : Activity() {
         camOn = !camOn
         camTrack?.setEnabled(camOn)
         mine?.live(camOn)
-        camBtn?.setImageResource(if (camOn) R.drawable.ic_cam else R.drawable.ic_cam_off)
+        camBtns.forEach { it.setImageResource(if (camOn) R.drawable.ic_cam else R.drawable.ic_cam_off) }
         tell("CAM:${if (camOn) 1 else 0}")
     }
 
@@ -359,7 +419,7 @@ class MainActivity : Activity() {
             c.startCapture(320, 240, 20)
             return true
         } catch (e: Exception) {
-            say("Camera nahi khula: ${e.message}")
+            toast("Camera nahi khula: ${e.message}")
             return false
         }
     }
@@ -446,6 +506,7 @@ class MainActivity : Activity() {
 
     private fun show(pos: Long, dur: Long, on: Boolean) {
         val first = !hasVideo
+        if (first && !isHost) videoArrived()
         val changed = on != playing
         hasVideo = true; playing = on; duration = dur
         playBtn?.setImageResource(if (on) R.drawable.ic_pause else R.drawable.ic_play)
@@ -508,29 +569,63 @@ class MainActivity : Activity() {
         }
     })
 
+    private fun videoArrived() {
+        waiting?.visibility = android.view.View.GONE
+        addButton?.visibility = android.view.View.GONE
+        callBar?.visibility = android.view.View.GONE
+        topBar?.visibility = android.view.View.VISIBLE
+        movieBox?.setBackgroundColor(Color.BLACK)
+        view.visibility = android.view.View.VISIBLE
+    }
+
+    // host: seedha room. dost: video aane tak waiting screen (same layout)
     private fun roomPage(c: String) {
-        status = label(if (isHost) "Video chuno, phir code dost ko bhejo" else "Host ka wait...", 14f, MUTED)
+        status = label(if (isHost) "● Waiting" else "● Jud raha he", 14f, MUTED)
         val head = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                addView(label("Room code", 13f, MUTED))
-                addView(label(c, 26f, bold = true).apply { letterSpacing = 0.12f })
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(button("Copy", false) {
-                (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
-                    .setPrimaryClip(android.content.ClipData.newPlainText("Room code", c))
-                Toast.makeText(context, "Code copy ho gaya", Toast.LENGTH_SHORT).show()
-            }, LinearLayout.LayoutParams(dp(88), dp(44)))
-        }.also { bars.add(it) }
+            addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(icon(R.drawable.ic_menu, "Menu") { menuSheet(c) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
+        topBar = head
+        bars.add(head)
         controlPanel = controls()
         val frame = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
             addView(view, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
             addView(controlPanel!!, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
             setOnClickListener { tapVideo() }
         }
+        movieBox = frame
+        view.visibility = android.view.View.INVISIBLE
         view.setOnClickListener { tapVideo() }
+        if (isHost) {
+            val add = label("+", 40f, BG).apply {
+                gravity = Gravity.CENTER; includeFontPadding = false; contentDescription = "Video chuno"
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(ACCENT)) }
+                setOnClickListener { pickFile() }
+            }
+            addButton = add
+            frame.addView(add, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER))
+        } else {
+            val text = label("Jud raha he", 15f, MUTED).apply { gravity = Gravity.CENTER }
+            val wait = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                addView(spinner(), LinearLayout.LayoutParams(dp(44), dp(44)))
+                put(text, top = 20)
+            }
+            waitText = text
+            waiting = wait
+            frame.addView(wait, FrameLayout.LayoutParams(-1, -1))
+            head.visibility = android.view.View.GONE
+        }
+        // video aane se pehle bhi baat ho sake
+        val talk = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            listOf(micButton(), camButton()).forEach {
+                it.background = box(SURFACE, LINE)
+                addView(it, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8); rightMargin = dp(8) })
+            }
+        }
+        callBar = talk
         val friend = Bubble(this, egl.eglBaseContext, "Dost", false).also { theirs = it }
         val self = Bubble(this, egl.eglBaseContext, "Tum", true).also { mine = it }
         val space = android.view.View(this).also { dock = it }
@@ -541,10 +636,7 @@ class MainActivity : Activity() {
         val content = page {
             put(head, top = 0)
             addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(16) })
-            put(status.also { bars.add(it) })
-            if (isHost) put(button("Video chuno") {
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("video/*").addCategory(Intent.CATEGORY_OPENABLE), 1)
-            }.also { bars.add(it) }, dp(54))
+            put(talk)
         }
         val layer = FrameLayout(this).apply {
             listOf(friend, self).forEach { draggable(it); addView(it, FrameLayout.LayoutParams(dp(92), dp(92))) }
@@ -593,11 +685,12 @@ class MainActivity : Activity() {
             if (!newer(new, old)) return@thread
             val apk = j.getJSONArray("assets").getJSONObject(0).getString("browser_download_url")
             runOnUiThread {
-                if (!isFinishing) android.app.AlertDialog.Builder(this)
-                    .setTitle("Update $new aaya he")
-                    .setPositiveButton("Download") { _, _ -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apk))) }
-                    .setNegativeButton("Baad me", null)
-                    .show()
+                if (!isFinishing && !isDestroyed) popup(false) { d ->
+                    put(label("Update aaya he", 20f, bold = true), top = 0)
+                    put(label("Version $new", 14f, MUTED), top = 6)
+                    put(button("Download") { d.dismiss(); startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apk))) }, dp(52), 20)
+                    put(button("Baad me", false) { d.dismiss() }, dp(52), 10)
+                }
             }
         } catch (_: Exception) { } // net nahi / release nahi: chup raho
     }
@@ -615,11 +708,12 @@ class MainActivity : Activity() {
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         val uri = data?.data ?: return
         if (req != 1 || res != RESULT_OK) return
-        if (pc == null) startHost(uri)
-        else player?.run { setMediaItem(MediaItem.fromUri(uri)); prepare(); play() }
+        val p = player
+        if (p == null) startPlayer(uri)
+        else { p.setMediaItem(MediaItem.fromUri(uri)); p.prepare(); p.play() }
     }
 
-    private fun say(s: String) = runOnUiThread { status.text = s }
+    private fun say(s: String) = runOnUiThread { status.text = s; waitText?.text = s.removePrefix("● ") }
 
     private fun newPeer(): PeerConnection {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(applicationContext).createInitializationOptions())
@@ -632,10 +726,10 @@ class MainActivity : Activity() {
         val made = factory!!.createPeerConnection(cfg, object : PeerConnection.Observer {
             override fun onIceGatheringChange(s: PeerConnection.IceGatheringState) { if (s == PeerConnection.IceGatheringState.COMPLETE) gathered = true }
             override fun onIceConnectionChange(s: PeerConnection.IceConnectionState) { when (s) {
-                PeerConnection.IceConnectionState.CHECKING -> say("Jud raha he...")
-                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> say("Connected")
-                PeerConnection.IceConnectionState.DISCONNECTED -> say("Connection ruk gaya, wapas jodne ki koshish...")
-                PeerConnection.IceConnectionState.FAILED -> say("Connect nahi hua. Dono net check karke naya room banao")
+                PeerConnection.IceConnectionState.CHECKING -> say("● Jud raha he")
+                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> say("● Connected")
+                PeerConnection.IceConnectionState.DISCONNECTED -> say("● Connection ruka")
+                PeerConnection.IceConnectionState.FAILED -> say("● Connect nahi hua")
                 else -> {}
             }  }
             override fun onDataChannel(d: DataChannel) {
@@ -653,8 +747,7 @@ class MainActivity : Activity() {
         return made
     }
 
-    private fun startHost(uri: Uri) {
-        findViewById<android.view.View>(android.R.id.content).keepScreenOn = true
+    private fun startHost() {
         val peer = newPeer().also { pc = it }
         val source = factory!!.createVideoSource(false)
         val video = factory!!.createVideoTrack("v", source)
@@ -666,11 +759,18 @@ class MainActivity : Activity() {
         peer.addTrack(camTrack, listOf("call"))
         peer.addTrack(micTrack, listOf("call"))
 
-        val helper = SurfaceTextureHelper.create("frames", egl.eglBaseContext)
-        helper.setTextureSize(1280, 720)
+        val frames = SurfaceTextureHelper.create("frames", egl.eglBaseContext)
+        frames.setTextureSize(1280, 720)
         source.capturerObserver.onCapturerStarted(true)
-        helper.startListening { source.capturerObserver.onFrameCaptured(it) }
+        frames.startListening { source.capturerObserver.onFrameCaptured(it) }
+        helper = frames
 
+        peer.createOffer(sdp { offer -> peer.setLocalDescription(sdp { thread { hostSignal(peer) } }, offer!!) }, MediaConstraints())
+    }
+
+    private fun startPlayer(uri: Uri) {
+        val frames = helper ?: return
+        videoArrived()
         // file ki awaaz: player se PCM copy karke data channel par
         val tee = TeeAudioProcessor(object : TeeAudioProcessor.AudioBufferSink {
             var rate = 48000
@@ -683,35 +783,37 @@ class MainActivity : Activity() {
                 DefaultAudioSink.Builder(context).setAudioProcessors(arrayOf(tee)).build()
         }
         player = ExoPlayer.Builder(this, renderers).build().apply {
-            setVideoSurface(Surface(helper.surfaceTexture))
+            setVideoSurface(Surface(frames.surfaceTexture))
             addListener(object : Player.Listener {
                 override fun onVideoSizeChanged(s: VideoSize) {
                     if (s.width == 0 || s.height == 0) return
                     val k = minOf(1f, 1280f / maxOf(s.width, s.height))
-                    helper.setTextureSize((s.width * s.pixelWidthHeightRatio * k).toInt() / 2 * 2, (s.height * k).toInt() / 2 * 2)
+                    frames.setTextureSize((s.width * s.pixelWidthHeightRatio * k).toInt() / 2 * 2, (s.height * k).toInt() / 2 * 2)
                 }
                 override fun onPlayWhenReadyChanged(on: Boolean, reason: Int) { if (!on) tell("F") }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                     if (reason == Player.DISCONTINUITY_REASON_SEEK) tell("F")
                 }
-                override fun onPlayerError(e: PlaybackException) { say("File nahi chali: ${e.errorCodeName}") }
+                override fun onPlayerError(e: PlaybackException) { toast("File nahi chali: ${e.errorCodeName}") }
             })
             setMediaItem(MediaItem.fromUri(uri))
             prepare()
         }
-        say("Offer ban raha he...")
-        peer.createOffer(sdp { offer -> peer.setLocalDescription(sdp { thread { hostSignal(peer) } }, offer!!) }, MediaConstraints())
+        if (answered) ui.postDelayed({ player?.play() }, 500)
     }
 
     private fun hostSignal(peer: PeerConnection) = safe {
         waitIce()
         val r = room ?: return@safe
         r.child("offer").setValue(peer.localDescription.description)
-        say("Ready. Dost ko code bhejo")
         watch(r.child("answer")) { answer ->
             peer.setRemoteDescription(sdp {
-                runOnUiThread { if (alive) showFriend(videoLines(peer)[1]) }
-                view.postDelayed({ player?.play() }, 3000)
+                runOnUiThread {
+                    if (!alive) return@runOnUiThread
+                    showFriend(videoLines(peer)[1])
+                    answered = true
+                    ui.postDelayed({ player?.play() }, 3000)
+                }
             }, SessionDescription(SessionDescription.Type.ANSWER, answer))
         }
     }

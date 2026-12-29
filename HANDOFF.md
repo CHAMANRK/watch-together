@@ -21,6 +21,8 @@ Hinglish, concept pehle confirm, step device test pass hone par hi aage, koi key
 - v0.4: naya UI (charcoal + amber #E8A23A, left aligned, join = bottom sheet, purple nahi). Video controls: host = play/pause, seek, +-10s, file badalna; dost = sirf play/pause + fullscreen. "ctrl" data channel (reliable): S:pos:dur:playing, PLAY, PAUSE, F (audio flush). Build fix: field "overlay" View.overlay se takraya, naam controlPanel. Device pe pass (backup tag v0.4)
 - v0.5: video call 1:1. Gol face circles (Bubble = TextureView+EglRenderer), movie ke bahar dock (seedha neeche, tedha side), drag ho sakte. Mic/cam button control bar me, default band, permission pehli baar dabane par. Tracks offer me pehle se: video[0]=movie, video[1]=camera; CAM:0/1 ctrl channel par. Echo: earphone behtar. Icon sirf play. Build + device test PENDING
 
+- v0.7: (0.5 release bina call ke bani thi, isliye call 0.6 me gaya; uska test isi version me). Home par top bar sirf naam, hints hataye; room page par status + 3-line menu (code, copy, video badlo); host ko video se pehle gol (+); dost video aane tak waiting screen (mic/cam wahin); connection room bante hi, player file chunne par; update popup app style. Build + device test PENDING
+
 ## Setup
 - App id com.chaman.watch, repo CHAMANRK/watch-together (update check ke liye public)
 - Release tag app-X.Y (CI banata he); backup tag vX.Y (manual). versionName/versionCode har release me badhao.
