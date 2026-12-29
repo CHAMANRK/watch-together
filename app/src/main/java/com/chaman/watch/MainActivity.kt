@@ -106,6 +106,12 @@ class MainActivity : Activity() {
     private var answered = false
     private var friendVoice: org.webrtc.AudioTrack? = null
     private var booster: android.media.audiofx.LoudnessEnhancer? = null
+    private var yt: YouTube? = null
+    private var webMode = false
+    private var webPlaying = false
+    private var blocker: android.view.View? = null
+    private var webPlay: ImageButton? = null
+    private var webFull: ImageButton? = null
     private var movieVol = 130 // 100 se upar boost
     private var friendVol = 60
     private var micTrack: org.webrtc.AudioTrack? = null
@@ -310,6 +316,63 @@ class MainActivity : Activity() {
         }, dp(40), 4)
     }
 
+    // ---- YouTube ----
+    private fun webVolume() = minOf(movieVol, 100) / 100f
+
+    private fun enterWeb() {
+        if (webMode) return
+        val box = movieBox ?: return
+        val tube = yt ?: YouTube(this).also { yt = it }
+        webMode = true
+        player?.playWhenReady = false
+        ui.removeCallbacks(hide)
+        controlPanel?.visibility = android.view.View.GONE
+        hasVideo = false
+        videoArrived()
+        view.visibility = android.view.View.INVISIBLE
+        callBar?.visibility = android.view.View.VISIBLE
+        webFull?.visibility = android.view.View.VISIBLE
+        box.addView(tube.web, FrameLayout.LayoutParams(-1, -1))
+        tube.web.onResume()
+        if (isHost) tube.home() else {
+            webPlay?.visibility = android.view.View.VISIBLE
+            tube.forget()
+            // dost page ko chhue nahi, warna sync bigadta he
+            val glass = android.view.View(this).apply { isClickable = true }
+            blocker = glass
+            box.addView(glass, FrameLayout.LayoutParams(-1, -1))
+        }
+    }
+
+    private fun leaveWeb() {
+        if (!webMode) return
+        webMode = false
+        yt?.let { it.play(false); it.web.onPause(); movieBox?.removeView(it.web) }
+        blocker?.let { movieBox?.removeView(it) }
+        blocker = null
+        webPlay?.visibility = android.view.View.GONE
+        webFull?.visibility = android.view.View.GONE
+        hasVideo = false
+    }
+
+    private fun followHost(json: String) {
+        if (!alive) return
+        try {
+            val state = org.json.JSONObject(json)
+            enterWeb()
+            webPlaying = !state.optBoolean("p")
+            webPlay?.setImageResource(if (webPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+            yt?.follow(state, webVolume())
+        } catch (_: org.json.JSONException) { }
+    }
+
+    private fun sourceSheet() {
+        popup(true) { d ->
+            put(button("Video file") { d.dismiss(); pickFile() }, dp(54), 0)
+            put(button("YouTube", false) { d.dismiss(); enterWeb() }, dp(54))
+        }
+    }
+
     private fun menuSheet(c: String) {
         popup(true) { d ->
             put(label("Room code", 13f, MUTED), top = 0)
@@ -327,7 +390,7 @@ class MainActivity : Activity() {
             }, dp(54), 16)
             slider("Movie", 200, movieVol) { movieVol = it }
             slider("Dost ki awaaz", 100, friendVol) { friendVol = it }
-            if (isHost && player != null) put(button("Video badlo", false) { d.dismiss(); pickFile() }, dp(54))
+            if (isHost) put(button("Video badlo", false) { d.dismiss(); sourceSheet() }, dp(54))
         }
     }
 
@@ -509,11 +572,13 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        yt?.web?.onPause()
         if (camOn) camera?.stopCapture()
     }
 
     override fun onStart() {
         super.onStart()
+        if (webMode) yt?.web?.onResume()
         if (camOn) startCamera()
     }
 
@@ -597,7 +662,8 @@ class MainActivity : Activity() {
     // host: player ki state khud dikhao aur dost ko bhejo
     private val tick = object : Runnable {
         override fun run() {
-            player?.let {
+            if (webMode) yt?.read(webVolume()) { if (webMode && alive) tell("Y:$it") }
+            else player?.let {
                 val dur = maxOf(0L, it.duration)
                 val on = it.playWhenReady && it.playbackState != Player.STATE_ENDED
                 show(it.currentPosition, dur, on)
@@ -636,11 +702,16 @@ class MainActivity : Activity() {
             val msg = ByteArray(m.data.remaining()).also { m.data.get(it) }.decodeToString()
             when {
                 msg.startsWith("CAM:") -> runOnUiThread { theirs?.live(msg == "CAM:1") }
-                isHost -> runOnUiThread { if (msg == "PLAY") setPlaying(true) else if (msg == "PAUSE") setPlaying(false) }
+                isHost -> runOnUiThread {
+                    if (msg == "PLAY" || msg == "PAUSE") {
+                        if (webMode) yt?.play(msg == "PLAY") else setPlaying(msg == "PLAY")
+                    }
+                }
+                msg.startsWith("Y:") -> runOnUiThread { followHost(msg.substring(2)) }
                 msg == "F" -> track?.run { pause(); flush(); play() } // purani awaaz saaf
                 msg.startsWith("S:") -> {
                     val x = msg.split(":")
-                    runOnUiThread { show(x[1].toLong(), x[2].toLong(), x[3] == "1") }
+                    runOnUiThread { leaveWeb(); show(x[1].toLong(), x[2].toLong(), x[3] == "1") }
                 }
             }
         }
@@ -678,7 +749,7 @@ class MainActivity : Activity() {
             val add = label("+", 40f, BG).apply {
                 gravity = Gravity.CENTER; includeFontPadding = false; contentDescription = "Video chuno"
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(ACCENT)) }
-                setOnClickListener { pickFile() }
+                setOnClickListener { sourceSheet() }
             }
             addButton = add
             frame.addView(add, FrameLayout.LayoutParams(dp(76), dp(76), Gravity.CENTER))
@@ -702,6 +773,13 @@ class MainActivity : Activity() {
                 addView(it, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8); rightMargin = dp(8) })
             }
         }
+        // YouTube ke time ke extra button
+        fun extra(res: Int, desc: String, tap: () -> Unit) = icon(res, desc, tap).apply {
+            background = box(SURFACE, LINE); visibility = android.view.View.GONE
+            talk.addView(this, LinearLayout.LayoutParams(dp(56), dp(56)).apply { leftMargin = dp(8); rightMargin = dp(8) })
+        }
+        webPlay = extra(R.drawable.ic_play, "Play ya pause") { tell(if (webPlaying) "PAUSE" else "PLAY") }
+        webFull = extra(R.drawable.ic_full, "Fullscreen") { fullscreen(!full) }
         callBar = talk
         val friend = Bubble(this, egl.eglBaseContext, "Dost", false).also { theirs = it }
         val self = Bubble(this, egl.eglBaseContext, "Tum", true).also { mine = it }
@@ -744,6 +822,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (full) fullscreen(false)
+        else if (webMode && isHost && yt?.web?.canGoBack() == true) yt?.web?.goBack()
         else if (room != null) { leave(); recreate() }
         else super.onBackPressed()
     }
@@ -785,7 +864,9 @@ class MainActivity : Activity() {
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         val uri = data?.data ?: return
         if (req != 1 || res != RESULT_OK) return
+        leaveWeb()
         val p = player
+        if (p != null) videoArrived()
         if (p == null) startPlayer(uri)
         else { p.setMediaItem(MediaItem.fromUri(uri)); p.prepare(); p.play() }
     }
@@ -998,6 +1079,7 @@ class MainActivity : Activity() {
         pc?.close()
         mine?.release()
         theirs?.release()
+        yt?.web?.let { (it.parent as? android.view.ViewGroup)?.removeView(it); it.destroy() }
         booster?.release()
         track?.release()
         view.release()

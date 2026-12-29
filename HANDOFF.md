@@ -22,7 +22,8 @@ Hinglish, concept pehle confirm, step device test pass hone par hi aage, koi key
 - v0.5: video call 1:1. Gol face circles (Bubble = TextureView+EglRenderer), movie ke bahar dock (seedha neeche, tedha side), drag ho sakte. Mic/cam button control bar me, default band, permission pehli baar dabane par. Tracks offer me pehle se: video[0]=movie, video[1]=camera; CAM:0/1 ctrl channel par. Echo: earphone behtar. Icon sirf play. Build + device test PENDING
 
 - v0.7: (0.5 release bina call ke bani thi, isliye call 0.6 me gaya; uska test isi version me). Home par top bar sirf naam, hints hataye; room page par status + 3-line menu (code, copy, video badlo); host ko video se pehle gol (+); dost video aane tak waiting screen (mic/cam wahin); connection room bante hi, player file chunne par; update popup app style. Device pe pass (backup tag v0.7)
-- v0.8: menu me volume slider (Movie 0-200, >100 LoudnessEnhancer; Dost 0-100, default 60), mic auto gain band; Copy/Share split; share link docs/index.html (GitHub Pages) -> chamanwatch://join?room=code, app na ho to latest release APK. Build + device test PENDING
+- v0.8: menu me volume slider (Movie 0-200, >100 LoudnessEnhancer; Dost 0-100, default 60), mic auto gain band; Copy/Share split; share link docs/index.html (GitHub Pages) -> chamanwatch://join?room=code, app na ho to latest release APK. Device pe pass (backup tag v0.8)
+- v0.9: YouTube (YouTube.kt, system WebView). Host browse kare; har 500ms {url,time,paused,ad} "Y:" ctrl message; dost wahi video load karke sync (>2s drift par seek), uska page touch band, play/pause button se. Source chooser: Video file / YouTube. Agla: Instagram reels (v0.10). Build + device test PENDING
 
 ## Setup
 - App id com.chaman.watch, repo CHAMANRK/watch-together (update check ke liye public)
